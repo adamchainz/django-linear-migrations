@@ -28,10 +28,27 @@ class Command(BaseCommand):
     def add_arguments(self, parser: argparse.ArgumentParser) -> None:
         parser.add_argument(
             "app_label",
-            help="Specify the app label to rebase the migration for.",
+            nargs="?",
+            help=(
+                "Specify the app label to rebase the migration for. "
+                "If omitted, rebases all first-party apps with a conflict in "
+                "max_migration.txt."
+            ),
         )
 
-    def handle(self, *args: Any, app_label: str, **options: Any) -> None:
+    def handle(self, *args: Any, app_label: str | None = None, **options: Any) -> None:
+        if app_label is None:
+            app_labels = find_conflicting_app_labels()
+            if not app_labels:
+                raise CommandError(
+                    "No first-party apps have a merge conflict in max_migration.txt."
+                )
+            for label in app_labels:
+                self._rebase_app(label)
+            return
+        self._rebase_app(app_label)
+
+    def _rebase_app(self, app_label: str) -> None:
         app_config = apps.get_app_config(app_label)
         if not is_first_party_app_config(app_config):
             raise CommandError(f"{app_label!r} is not a first-party app.")
@@ -207,6 +224,22 @@ class Command(BaseCommand):
             f"Renamed {rebased_migration_path.parts[-1]} to {new_path.parts[-1]},"
             + " updated its dependencies, and updated max_migration.txt."
         )
+
+
+def find_conflicting_app_labels() -> list[str]:
+    conflicting = []
+    for app_config in apps.get_app_configs():
+        if not is_first_party_app_config(app_config):
+            continue
+        migration_details = MigrationDetails(app_config.label)
+        if not migration_details.has_migrations:
+            continue
+        max_migration_txt = migration_details.dir / "max_migration.txt"
+        if not max_migration_txt.exists():
+            continue
+        if find_migration_names(max_migration_txt.read_text().splitlines()) is not None:
+            conflicting.append(app_config.label)
+    return conflicting
 
 
 def find_migration_names(max_migration_lines: list[str]) -> tuple[str, str] | None:
