@@ -708,3 +708,71 @@ class MigrationAppliedTests(TestCase):
         result = module.migration_applied("testapp", "0001_initial")
 
         assert result is False
+
+
+class RebaseWithoutAppLabelTests(TestCase):
+    @pytest.fixture(autouse=True)
+    def tmp_path_fixture(self, tmp_path):
+        migrations_module_name = "migrations_auto_" + str(time.time()).replace(".", "")
+        self.migrations_dir = tmp_path / migrations_module_name
+        self.migrations_dir.mkdir()
+        sys.path.insert(0, str(tmp_path))
+        try:
+            with override_settings(
+                MIGRATION_MODULES={"testapp": migrations_module_name}
+            ):
+                yield
+        finally:
+            sys.path.pop(0)
+
+    call_command = staticmethod(partial(run_command, "rebase_migration"))
+
+    def test_error_when_no_conflicting_apps(self):
+        (self.migrations_dir / "__init__.py").touch()
+        (self.migrations_dir / "0001_initial.py").write_text(empty_migration)
+        (self.migrations_dir / "max_migration.txt").write_text("0001_initial\n")
+
+        with pytest.raises(CommandError) as excinfo:
+            self.call_command()
+
+        assert excinfo.value.args[0] == (
+            "No first-party apps have a merge conflict in max_migration.txt."
+        )
+
+    def test_rebases_conflicting_app_when_omitted(self):
+        (self.migrations_dir / "__init__.py").touch()
+        (self.migrations_dir / "0001_initial.py").write_text(empty_migration)
+        (self.migrations_dir / "0002_longer_titles.py").write_text(
+            dedent(
+                """\
+            from django.db import migrations
+
+            class Migration(migrations.Migration):
+                dependencies = [
+                    ('testapp', '0001_initial'),
+                ]
+                operations = []
+            """
+            )
+        )
+        (self.migrations_dir / "0002_author_nicknames.py").touch()
+        (self.migrations_dir / "max_migration.txt").write_text(
+            dedent(
+                """\
+            <<<<<<< HEAD
+            0002_author_nicknames
+            =======
+            0002_longer_titles
+            >>>>>>> 123456789 (Increase Book title length)
+            """
+            )
+        )
+
+        out, err, returncode = self.call_command()
+
+        assert err == ""
+        assert returncode == 0
+        assert "Renamed 0002_longer_titles.py to 0003_longer_titles.py" in out
+        assert (self.migrations_dir / "max_migration.txt").read_text() == (
+            "0003_longer_titles\n"
+        )
