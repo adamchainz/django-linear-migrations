@@ -30,8 +30,15 @@ class Command(BaseCommand):
             "app_label",
             help="Specify the app label to rebase the migration for.",
         )
+        parser.add_argument(
+            "--force",
+            action="store_true",
+            help="Rebase the migration even if it is already applied to the local database.",
+        )
 
-    def handle(self, *args: Any, app_label: str, **options: Any) -> None:
+    def handle(
+        self, *args: Any, app_label: str, force: bool = False, **options: Any
+    ) -> None:
         app_config = apps.get_app_config(app_label)
         if not is_first_party_app_config(app_config):
             raise CommandError(f"{app_label!r} is not a first-party app.")
@@ -71,7 +78,7 @@ class Command(BaseCommand):
                 + " migration filename, but it does not exist."
             )
 
-        if migration_applied(app_label, rebased_migration_name):
+        if not force and migration_applied(app_label, rebased_migration_name):
             raise CommandError(
                 f"Detected {rebased_migration_name} as the rebased migration,"
                 + " but it is applied to the local database. Undo the rebase,"
