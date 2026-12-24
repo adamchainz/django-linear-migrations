@@ -154,6 +154,8 @@ Following a conflicted “rebase” operation in Git, run it with the name of th
 
     $ python manage.py rebase_migration <app_label>
 
+Pass ``--force`` to rebase the migration even if it is already applied to the local database (for example, if you plan to run ``migrate --fake`` afterwards).
+
 The command uses the conflict information in the ``max_migration.txt`` file to determine which migration to rebase.
 It automatically detects whether a Git merge or rebase operation is in progress, assuming rebase if a Git repository cannot be found.
 The command then:

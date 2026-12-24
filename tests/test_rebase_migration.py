@@ -169,6 +169,55 @@ class RebaseMigrationsTests(TestCase):
             + " migration, and try again."
         )
 
+    def test_force_applied_migration(self):
+        (self.migrations_dir / "__init__.py").touch()
+        (self.migrations_dir / "0001_initial.py").write_text(empty_migration)
+        (self.migrations_dir / "0002_author_nicknames.py").write_text(empty_migration)
+        (self.migrations_dir / "0002_longer_titles.py").write_text(
+            dedent(
+                """\
+            from django.db import migrations
+
+            class Migration(migrations.Migration):
+                dependencies = [
+                    ("testapp", "0001_initial"),
+                ]
+                operations = []
+            """
+            )
+        )
+        max_migration_txt = self.migrations_dir / "max_migration.txt"
+        max_migration_txt.write_text(
+            dedent(
+                """\
+            <<<<<<< HEAD
+            0002_author_nicknames
+            =======
+            0002_longer_titles
+            >>>>>>> 123456789 (Increase Book title length)
+            """
+            )
+        )
+        MigrationRecorder.Migration.objects.create(
+            app="testapp", name="0002_longer_titles"
+        )
+
+        out, err, returncode = self.call_command("testapp", "--force")
+
+        assert out == (
+            "Renamed 0002_longer_titles.py to 0003_longer_titles.py,"
+            + " updated its dependencies, and updated max_migration.txt.\n"
+        )
+        assert err == ""
+        assert returncode == 0
+        assert max_migration_txt.read_text() == "0003_longer_titles\n"
+        assert not (self.migrations_dir / "0002_longer_titles.py").exists()
+        new_content = (self.migrations_dir / "0003_longer_titles.py").read_text()
+        assert (
+            '("testapp", "0002_author_nicknames")' in new_content
+            or "('testapp', '0002_author_nicknames')" in new_content
+        )
+
     def test_error_for_unparsable_file(self):
         (self.migrations_dir / "__init__.py").touch()
         (self.migrations_dir / "0001_initial.py").write_text(empty_migration)
